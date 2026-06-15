@@ -72,8 +72,36 @@ export async function ingestPdf(opts: {
   });
 }
 
+/** Reject non-http(s) schemes and obvious internal/loopback/link-local hosts (basic SSRF guard). */
+function assertSafeUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Invalid URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Only http(s) URLs can be ingested");
+  }
+  const host = url.hostname.toLowerCase();
+  const blocked =
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (blocked) throw new Error("Refusing to fetch an internal or loopback address");
+  return url;
+}
+
 export async function ingestUrl(opts: { url: string; topic?: Topic | null }): Promise<IngestResult> {
-  const res = await fetch(opts.url, {
+  const safe = assertSafeUrl(opts.url);
+  const res = await fetch(safe, {
     headers: { "User-Agent": "NimbusSupportBot/1.0 (+ingestion)" },
   });
   if (!res.ok) throw new Error(`Failed to fetch ${opts.url} (${res.status})`);

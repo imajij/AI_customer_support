@@ -89,16 +89,31 @@ CREATE INDEX IF NOT EXISTS idx_query_events_topic ON query_events(topic);
 
 function create(): DatabaseSync {
   mkdirSync(DATA_DIR, { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(SCHEMA);
-  return db;
+  const conn = new DatabaseSync(DB_PATH);
+  conn.exec("PRAGMA journal_mode = WAL;");
+  conn.exec("PRAGMA busy_timeout = 5000;");
+  conn.exec("PRAGMA foreign_keys = ON;");
+  conn.exec(SCHEMA);
+  return conn;
 }
 
 const globalForDb = globalThis as unknown as { __nimbusDb?: DatabaseSync };
 
-export const db: DatabaseSync = globalForDb.__nimbusDb ?? (globalForDb.__nimbusDb = create());
+function getDb(): DatabaseSync {
+  return globalForDb.__nimbusDb ?? (globalForDb.__nimbusDb = create());
+}
+
+// Lazy proxy: the connection opens on first *use*, never at import time. This
+// keeps `next build` (which imports every route across parallel workers) from
+// opening/locking the database, while letting callers use `db.prepare(...)`
+// exactly as before at request time.
+export const db: DatabaseSync = new Proxy({} as DatabaseSync, {
+  get(_target, prop, receiver) {
+    const real = getDb() as unknown as Record<string | symbol, unknown>;
+    const value = Reflect.get(real, prop, receiver);
+    return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(real) : value;
+  },
+}) as DatabaseSync;
 
 /** Float32 vector → BLOB for storage. */
 export function vectorToBlob(vec: number[] | Float32Array): Uint8Array {

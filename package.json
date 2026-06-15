@@ -8,8 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "seed": "node --experimental-strip-types scripts/seed.ts",
-    "eval": "node --experimental-strip-types scripts/eval.ts"
+    "seed": "node --env-file-if-exists=.env scripts/seed.ts",
+    "eval": "node --env-file-if-exists=.env scripts/eval.ts"
   },
   "dependencies": {
     "html-to-text": "^10.0.0",
